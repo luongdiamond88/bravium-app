@@ -202,6 +202,22 @@ export async function dispatchAssistantCapability({
     };
   }
 
+  if (route.intent === "camera_capture") {
+    return {
+      dispatched: false,
+      response: withAnswer(route, {
+        summary: "Camera capture ready",
+
+        answer:
+          "Open Camera to preview and take a photo. No photo has been taken or uploaded.",
+
+        actions: ["Open Camera"],
+
+        status: "ready_for_capture",
+      }),
+    };
+  }
+
   // =====================================================
   // CAPITAL GUARD
   // =====================================================

@@ -17,6 +17,7 @@ import {
   createUnifiedAssistantInput,
   assistantInputLogMetadata,
 } from "../lib/assistantInputContract";
+import CameraCapturePanel from "./camera/CameraCapturePanel";
 
 const CAPABILITY_SERVICES = {
   submitScamAlert,
@@ -506,6 +507,18 @@ export default function AIAssistant({
                 response={response}
                 emptyText="The old stub response has been replaced. Ask Bravium now returns a structured shell response based on context-aware routing."
               />
+              {!isProcessing &&
+                response?.intent === "camera_capture" &&
+                response?.capability_status === "ready_for_capture" && (
+                  <CameraCapturePanel
+                    context={{
+                      original_text: response.original_text,
+                      event_context: response.entities?.event_context || "",
+                      input_source: response.input_source,
+                    }}
+                    onOpen={voice.cancel}
+                  />
+                )}
               {response?.action_url && (
                 <button
                   type="button"
