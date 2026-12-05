@@ -508,14 +508,27 @@ export default function AIAssistant({
                 emptyText="The old stub response has been replaced. Ask Bravium now returns a structured shell response based on context-aware routing."
               />
               {!isProcessing &&
-                response?.intent === "camera_capture" &&
-                response?.capability_status === "ready_for_capture" && (
+                ((response?.intent === "camera_capture" &&
+                  response?.capability_status === "ready_for_capture") ||
+                  (response?.intent === "memory_search" &&
+                    response?.capability_status ===
+                      "ready_for_memory_search")) && (
                   <CameraCapturePanel
+                    key={
+                      response.intent === "memory_search"
+                        ? `memory:${response.original_text}`
+                        : "camera"
+                    }
                     context={{
                       original_text: response.original_text,
+
                       event_context: response.entities?.event_context || "",
+
                       input_source: response.input_source,
                     }}
+                    searchRequest={
+                      response.intent === "memory_search" ? response : null
+                    }
                     onOpen={voice.cancel}
                   />
                 )}

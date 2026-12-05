@@ -202,6 +202,25 @@ export async function dispatchAssistantCapability({
     };
   }
 
+  if (route.intent === "memory_search") {
+    return {
+      dispatched: false,
+
+      response: withAnswer(route, {
+        summary: "Memory search ready",
+
+        answer:
+          "Searching saved memories on this device. No new image will be created.",
+
+        actions: [
+          "View matching memories",
+        ],
+
+        status: "ready_for_memory_search",
+      }),
+    };
+  }
+
   if (route.intent === "camera_capture") {
     return {
       dispatched: false,

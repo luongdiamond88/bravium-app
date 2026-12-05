@@ -31,7 +31,6 @@ const MODULES = Object.freeze({
 // These modules are not wired up in P03.2. Do not present them as executed.
 const UNAVAILABLE = new Set([
   "market_alert",
-  "memory_search",
   "reminder_create",
   "flower_assistant",
 ]);
@@ -70,6 +69,19 @@ export function classifyAssistantIntent(context = {}) {
   ) {
     intent = "reminder_create";
   } else if (
+    /\b(tim (lai )?(anh|hinh|ky niem))\b/.test(input) ||
+    /\b(find|search( for)?|retrieve)\s+(?:[a-z0-9]+\s+){0,6}(photos?|pictures?|manga|memories)\b/.test(
+      input,
+    ) ||
+    /\bshow\s+(?:(?:me|my|the|old|saved)\s+)*(photos?|pictures?|manga|memories)\b/.test(
+      input,
+    ) ||
+    /\bshow\s+(?:me\s+)?my\s+(?:[a-z0-9]+\s+){0,5}(photos?|pictures?|manga|memories)\b/.test(
+      input,
+    )
+  ) {
+    intent = "memory_search";
+  } else if (
     /\b(chup (anh|hinh)|take (a |the )?(photo|picture)|capture (a |the )?(photo|picture)|open (the )?camera)\b/.test(
       input,
     )
@@ -81,11 +93,7 @@ export function classifyAssistantIntent(context = {}) {
     )
   ) {
     intent = "flower_assistant";
-  } else if (
-    /\b(tim (lai )?(anh|hinh|ky niem)|tim ky niem|memories|memory search|find (me )?(my )?(old )?photos?|search (my )?photos?|show (me )?(my )?(old )?photos?)\b/.test(
-      input,
-    )
-  ) {
+  } else if (/\b(memories|memory search)\b/.test(input)) {
     intent = "memory_search";
   } else if (
     /\b(market|market alerts?|price alerts?|gia (btc|eth|etc|bitcoin|ethereum)|price (of |for )?(btc|eth|etc|bitcoin|ethereum))\b/.test(
@@ -297,11 +305,28 @@ function routeAssistantShell(context, routing) {
     });
   }
 
+  if (routing.intent === "memory_search") {
+    return createAssistantResponse({
+      mode: "memory_search_shell",
+
+      summary: "Memory search ready",
+
+      answerText:
+        "Searching saved memories on this device. No new image will be created.",
+
+      suggestedActions: ["View matching memories"],
+
+      needsUserAttention: false,
+
+      needsUserApproval: false,
+
+      sourceContextUsed: ["ui_context"],
+
+      logsToEmit: ["ai_assistant_routed"],
+    });
+  }
+
   const unavailableResponses = {
-    memory_search: [
-      "Memory search is not available yet. No memories have been searched.",
-      "memory_search_shell",
-    ],
     reminder_create: [
       "Reminder creation is not available yet. No reminder has been scheduled.",
       "reminder_create_shell",
