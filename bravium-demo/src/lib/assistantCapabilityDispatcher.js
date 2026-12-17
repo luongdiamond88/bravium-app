@@ -202,6 +202,67 @@ export async function dispatchAssistantCapability({
     };
   }
 
+  if (
+    ["personal_memory_create", "reminder_create"]
+      .includes(route.intent)
+  ) {
+    const parsed =
+      services.parsePersonalRequest(
+        route.original_text,
+      );
+
+    const expectedKind =
+      route.intent === "reminder_create"
+        ? "reminder"
+        : "personal_memory";
+
+    const review =
+      parsed.kind === expectedKind
+        ? parsed
+        : {
+            kind: expectedKind,
+
+            status: "needs_clarification",
+
+            draft: null,
+
+            issues: parsed.issues?.length
+              ? parsed.issues
+              : ["rephrase_request"],
+          };
+
+    const ready =
+      review.status === "ready_for_review" &&
+      review.draft &&
+      review.issues.length === 0;
+
+    return {
+      dispatched: false,
+
+      response: {
+        ...withAnswer(route, {
+          summary: ready
+            ? "Ready for review"
+            : "Request needs review",
+
+          answer: ready
+            ? "Review and confirm to save locally. Nothing has been saved."
+            : "Review the missing information or rephrase your request. Nothing has been saved.",
+
+          actions: ["Review request"],
+
+          attention: !ready,
+
+          approval: Boolean(ready),
+
+          status: "personal_review_required",
+        }),
+
+        personal_review: review,
+      },
+    };
+  }
+
   if (route.intent === "memory_search") {
     return {
       dispatched: false,

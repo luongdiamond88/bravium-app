@@ -24,19 +24,17 @@ const MODULES = Object.freeze({
   camera_capture: "camera_capture",
   memory_search: "memory_search",
   reminder_create: "reminder_create",
+  personal_memory_create: "personal_memory_create",
   flower_assistant: "flower_assistant",
   unknown: null,
 });
 
 // These modules are not wired up in P03.2. Do not present them as executed.
-const UNAVAILABLE = new Set([
-  "market_alert",
-  "reminder_create",
-  "flower_assistant",
-]);
+const UNAVAILABLE = new Set(["market_alert", "flower_assistant"]);
 
 const NEEDS_CONFIRMATION = new Set([
   "camera_capture",
+  "personal_memory_create",
   "reminder_create",
   "flower_assistant",
 ]);
@@ -62,6 +60,12 @@ export function classifyAssistantIntent(context = {}) {
     )
   ) {
     intent = "scam_alert";
+  } else if (
+    /^(?:bravium[ ,:!]+)?(?:hay ghi nho|hay nho|ghi nho|nho rang|please remember|remember)\b/.test(
+      input,
+    )
+  ) {
+    intent = "personal_memory_create";
   } else if (
     /\b(nhac (toi|minh|nho)|dat lich nhac|hen gio nhac|remind me|set a reminder|schedule a reminder)\b/.test(
       input,
@@ -326,11 +330,31 @@ function routeAssistantShell(context, routing) {
     });
   }
 
+  if (["personal_memory_create", "reminder_create"].includes(routing.intent)) {
+    return createAssistantResponse({
+      mode:
+        routing.intent === "reminder_create"
+          ? "reminder_create_shell"
+          : "personal_memory_create_shell",
+
+      summary: "Preparing local memory request",
+
+      answerText:
+        "Review your information before saving. Nothing has been saved.",
+
+      suggestedActions: ["Review request"],
+
+      needsUserAttention: false,
+
+      needsUserApproval: false,
+
+      sourceContextUsed: ["ui_context"],
+
+      logsToEmit: ["ai_assistant_routed"],
+    });
+  }
+
   const unavailableResponses = {
-    reminder_create: [
-      "Reminder creation is not available yet. No reminder has been scheduled.",
-      "reminder_create_shell",
-    ],
     flower_assistant: [
       "Flower ordering is not available yet. No order or payment was made.",
       "flower_assistant_shell",

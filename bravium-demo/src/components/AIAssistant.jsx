@@ -18,12 +18,16 @@ import {
   assistantInputLogMetadata,
 } from "../lib/assistantInputContract";
 import CameraCapturePanel from "./camera/CameraCapturePanel";
+import PersonalMemoryPanel from "./assistant/PersonalMemoryPanel";
+
+import { parsePersonalRequest } from "../lib/personalMemoryParser";
 
 const CAPABILITY_SERVICES = {
   submitScamAlert,
   runCapitalGuardCheck,
   parseFixedExpenses,
   askControlAssistant,
+  parsePersonalRequest,
 };
 
 // Voice feedback system
@@ -262,6 +266,84 @@ export default function AIAssistant({
       inFlightRef.current = false;
       setIsProcessing(false);
     }
+  }
+
+  function handlePersonalReviewDone(outcome) {
+    const currentResponse = response;
+
+    if (!currentResponse?.personal_review) {
+      return;
+    }
+
+    const messages = {
+      memory_saved: {
+        summary: "Personal memory saved",
+
+        answer: "Your information has been saved on this device.",
+
+        status: "completed",
+      },
+
+      reminder_saved: {
+        summary: "Reminder scheduled",
+
+        answer:
+          "Your reminder has been saved as pending. Automatic delivery is not enabled yet.",
+
+        status: "completed",
+      },
+
+      cancelled: {
+        summary: "Request cancelled",
+
+        answer: "Nothing has been saved.",
+
+        status: "cancelled",
+      },
+
+      revise: {
+        summary: "Revise your request",
+
+        answer:
+          "Update your request and press Send again. Nothing has been saved.",
+
+        status: "revision_required",
+      },
+    };
+
+    const result = messages[outcome];
+
+    if (!result) return;
+
+    if (outcome === "revise") {
+      setInputText(currentResponse.original_text || "");
+
+      setDraftInputSource("text");
+    }
+
+    setResponse((previous) => {
+      if (previous !== currentResponse) {
+        return previous;
+      }
+
+      return {
+        ...previous,
+
+        personal_review: null,
+
+        summary: result.summary,
+
+        answer_text: result.answer,
+
+        suggested_actions: [],
+
+        needs_user_approval: false,
+
+        needs_user_attention: false,
+
+        capability_status: result.status,
+      };
+    });
   }
 
   async function submitMessage() {
@@ -507,6 +589,17 @@ export default function AIAssistant({
                 response={response}
                 emptyText="The old stub response has been replaced. Ask Bravium now returns a structured shell response based on context-aware routing."
               />
+              {!isProcessing && (
+                <PersonalMemoryPanel
+                  review={
+                    response?.capability_status === "personal_review_required"
+                      ? response.personal_review
+                      : null
+                  }
+                  onReviewDone={handlePersonalReviewDone}
+                  onOpen={voice.cancel}
+                />
+              )}
               {!isProcessing &&
                 ((response?.intent === "camera_capture" &&
                   response?.capability_status === "ready_for_capture") ||
