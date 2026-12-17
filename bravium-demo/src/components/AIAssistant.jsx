@@ -21,13 +21,37 @@ import CameraCapturePanel from "./camera/CameraCapturePanel";
 import PersonalMemoryPanel from "./assistant/PersonalMemoryPanel";
 
 import { parsePersonalRequest } from "../lib/personalMemoryParser";
+import {
+  classifyPersonalQuery,
+  retrievePersonalContext,
+} from "../lib/personalMemorySearch";
+
+import {
+  listPersonalMemories,
+  listReminders,
+} from "../lib/personalMemoryStore";
+import { prepareMemoryLinkedReminder } from "../lib/memoryLinkedReminder";
 
 const CAPABILITY_SERVICES = {
   submitScamAlert,
+
   runCapitalGuardCheck,
+
   parseFixedExpenses,
+
   askControlAssistant,
+
   parsePersonalRequest,
+
+  classifyPersonalQuery,
+
+  retrievePersonalContext,
+
+  listPersonalMemories,
+
+  listReminders,
+
+  prepareMemoryLinkedReminder,
 };
 
 // Voice feedback system
@@ -288,7 +312,7 @@ export default function AIAssistant({
         summary: "Reminder scheduled",
 
         answer:
-          "Your reminder has been saved as pending. Automatic delivery is not enabled yet.",
+          "Your reminder has been saved as pending. On supported devices, Bravium can display it when due while AI is active on a supported screen.",
 
         status: "completed",
       },

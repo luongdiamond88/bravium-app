@@ -66,7 +66,9 @@ async function transaction(name, mode, operation) {
 
   try {
     return await new Promise((resolve, reject) => {
-      const tx = db.transaction(name, mode);
+      const names = Array.isArray(name) ? name : [name];
+
+      const tx = db.transaction(names, mode);
 
       let value;
       let failure;
@@ -104,11 +106,15 @@ async function transaction(name, mode, operation) {
 
       try {
         operation(
-          tx.objectStore(name),
+          tx.objectStore(names[0]),
+
           (result) => {
             value = result;
           },
+
           fail,
+
+          tx,
         );
       } catch (error) {
         fail(error);
@@ -314,8 +320,16 @@ function reminderFields(parsed) {
     throw new Error("invalid_lead_days");
   }
 
-  if (d.related_memory_id != null) {
-    throw new Error("memory_link_not_supported_yet");
+  const related_memory_id = d.related_memory_id ?? null;
+
+  if (
+    related_memory_id !== null &&
+    (typeof related_memory_id !== "string" ||
+      !related_memory_id.trim() ||
+      lead_days === null ||
+      !event_date)
+  ) {
+    throw new Error("invalid_memory_link");
   }
 
   return {
@@ -342,7 +356,7 @@ function reminderFields(parsed) {
 
     timezone: d.timezone,
 
-    related_memory_id: null,
+    related_memory_id,
   };
 }
 
@@ -463,8 +477,130 @@ export const deletePersonalMemory = (id) => remove(MEMORIES, id);
 // REMINDERS
 // --------------------------------
 
+function writeLinkedReminder(fields, snapshot, id = null) {
+  return transaction(
+    [REMINDERS, MEMORIES],
+
+    "readwrite",
+
+    (store, done, fail, tx) => {
+      const memoryStore = tx.objectStore(MEMORIES);
+
+      const lookup = memoryStore.get(fields.related_memory_id);
+
+      lookup.onsuccess = () => {
+        try {
+          const memory = lookup.result;
+
+          if (
+            !memory ||
+            !snapshot ||
+            memory.category !== "birthday" ||
+            snapshot.memory_id !== fields.related_memory_id ||
+            memory.content !== snapshot.content ||
+            memory.event_date !== snapshot.event_date ||
+            memory.updated_at !== snapshot.updated_at
+          ) {
+            throw new Error("linked_memory_changed");
+          }
+
+          const sourceDate = memory.event_date;
+
+          const matchesDate = sourceDate.startsWith("--")
+            ? fields.event_date.slice(4) === sourceDate.slice(1)
+            : fields.event_date === sourceDate;
+
+          if (!matchesDate) {
+            throw new Error("invalid_memory_link");
+          }
+
+          function write(old = null) {
+            if (Date.parse(fields.remind_at) <= Date.now()) {
+              throw new Error("reminder_not_in_future");
+            }
+
+            const now = new Date().toISOString();
+
+            let next;
+
+            if (old) {
+              if (old.status !== "pending") {
+                throw new Error("reminder_not_pending");
+              }
+
+              if (
+                old.related_memory_id &&
+                old.related_memory_id !== fields.related_memory_id
+              ) {
+                throw new Error("linked_reminder_requires_reference");
+              }
+
+              next = {
+                ...old,
+
+                ...fields,
+
+                updated_at: now,
+              };
+            } else {
+              next = {
+                ...fields,
+
+                reminder_id: crypto.randomUUID(),
+
+                status: "pending",
+
+                delivered_at: null,
+
+                created_at: now,
+
+                updated_at: now,
+
+                storage_version: 1,
+              };
+            }
+
+            const request = old ? store.put(next) : store.add(next);
+
+            request.onsuccess = () => done(next);
+          }
+
+          if (id === null) {
+            write();
+            return;
+          }
+
+          const existing = store.get(id);
+
+          existing.onsuccess = () => {
+            try {
+              if (!existing.result) {
+                throw new Error("personal_record_not_found");
+              }
+
+              write(existing.result);
+            } catch (error) {
+              fail(error);
+            }
+          };
+        } catch (error) {
+          fail(error);
+        }
+      };
+    },
+  );
+}
+
 export async function createReminder(parsed) {
   const fields = reminderFields(parsed);
+
+  if (fields.related_memory_id !== null) {
+    return writeLinkedReminder(
+      fields,
+
+      parsed.draft.related_memory_snapshot,
+    );
+  }
 
   const now = new Date().toISOString();
 
@@ -496,19 +632,39 @@ export async function listReminders() {
 export async function updateReminder(id, parsed) {
   const fields = reminderFields(parsed);
 
-  return change(REMINDERS, id, (old) => {
-    if (old.status !== "pending") {
-      throw new Error("reminder_not_pending");
-    }
+  if (fields.related_memory_id !== null) {
+    return writeLinkedReminder(
+      fields,
 
-    return {
-      ...old,
+      parsed.draft.related_memory_snapshot,
 
-      ...fields,
+      id,
+    );
+  }
 
-      updated_at: new Date().toISOString(),
-    };
-  });
+  return change(
+    REMINDERS,
+
+    id,
+
+    (old) => {
+      if (old.status !== "pending") {
+        throw new Error("reminder_not_pending");
+      }
+
+      if (old.related_memory_id) {
+        throw new Error("linked_reminder_requires_reference");
+      }
+
+      return {
+        ...old,
+
+        ...fields,
+
+        updated_at: new Date().toISOString(),
+      };
+    },
+  );
 }
 
 export const cancelReminder = (id) =>
@@ -533,10 +689,134 @@ export const cancelReminder = (id) =>
 export const deleteReminder = (id) => remove(REMINDERS, id);
 
 // --------------------------------
+// REMINDER LIFECYCLE — P05.5B
+// --------------------------------
+
+function changeReminderLifecycle(expected, from, to, canProceed) {
+  if (
+    !expected ||
+    typeof expected.reminder_id !== "string" ||
+    expected.status !== from ||
+    typeof canProceed !== "function"
+  ) {
+    throw new Error("invalid_reminder_transition");
+  }
+
+  return transaction(
+    REMINDERS,
+
+    "readwrite",
+
+    (store, done, fail) => {
+      const lookup = store.get(expected.reminder_id);
+
+      lookup.onsuccess = () => {
+        try {
+          const old = lookup.result;
+
+          // Recheck the record inside
+          // the same transaction.
+
+          if (
+            !old ||
+            old.status !== from ||
+            old.updated_at !== expected.updated_at ||
+            old.remind_at !== expected.remind_at ||
+            old.delivered_at !== expected.delivered_at ||
+            old.title !== expected.title
+          ) {
+            done({
+              changed: false,
+              reason: "stale",
+            });
+
+            return;
+          }
+
+          // Fail closed if delivery or
+          // acknowledgement is blocked.
+
+          if (canProceed() !== true) {
+            done({
+              changed: false,
+              reason: "blocked",
+            });
+
+            return;
+          }
+
+          const now = new Date();
+
+          const due = Date.parse(old.remind_at);
+
+          const delivered = Date.parse(old.delivered_at);
+
+          if (
+            !Number.isFinite(due) ||
+            (from === "pending" &&
+              (old.delivered_at !== null || due > now.getTime())) ||
+            (from === "delivered" &&
+              (!Number.isFinite(delivered) || delivered < due))
+          ) {
+            done({
+              changed: false,
+
+              reason: "invalid_state",
+            });
+
+            return;
+          }
+
+          const at = now.toISOString();
+
+          const next = {
+            ...old,
+
+            status: to,
+
+            updated_at: at,
+
+            delivered_at: to === "delivered" ? at : old.delivered_at,
+          };
+
+          const write = store.put(next);
+
+          write.onsuccess = () =>
+            done({
+              changed: true,
+
+              record: next,
+            });
+        } catch (error) {
+          fail(error);
+        }
+      };
+    },
+  );
+}
+
+export const markReminderDelivered = (expected, canProceed) =>
+  changeReminderLifecycle(expected, "pending", "delivered", canProceed);
+
+export const acknowledgeReminder = (expected, canProceed) =>
+  changeReminderLifecycle(expected, "delivered", "acknowledged", canProceed);
+
+// --------------------------------
 // USER-FACING ERROR MESSAGES
 // --------------------------------
 
 export function personalStorageErrorMessage(error) {
+  if (error?.message === "linked_memory_changed") {
+    return "The source memory has changed or was deleted. Review your request again.";
+  }
+
+  if (error?.message === "linked_reminder_requires_reference") {
+    return "Keep the original memory reference, or cancel this reminder and create a new one.";
+  }
+
+  if (error?.message === "invalid_memory_link") {
+    return "The reminder does not match its source memory. Please review it again.";
+  }
   if (error?.name === "QuotaExceededError") {
     return "Device storage is full. Free storage and retry.";
   }

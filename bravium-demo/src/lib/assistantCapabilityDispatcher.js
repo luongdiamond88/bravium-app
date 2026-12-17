@@ -161,6 +161,70 @@ function getRiskReport(data) {
   };
 }
 
+function formatPersonalRetrieval(result, now) {
+  const count = result.records.length;
+
+  const visible = result.records.slice(0, 10);
+
+  const lines = visible.map((record, index) => {
+    if (result.kind === "reminders") {
+      const at = new Date(record.remind_at);
+
+      const localTime = new Intl.DateTimeFormat("en-GB", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+
+        hour: "2-digit",
+        minute: "2-digit",
+
+        hourCycle: "h23",
+
+        timeZoneName: "short",
+      }).format(at);
+
+      const status =
+        at.getTime() <= now.getTime() ? "pending (overdue)" : "pending";
+
+      return [
+        `${index + 1}. ${record.title}`,
+
+        `Reminder: ${localTime}`,
+
+        `Status: ${status}`,
+      ].join("\n");
+    }
+
+    const date = record.event_date;
+
+    const dateLabel = date?.startsWith("--")
+      ? `${date.slice(5, 7)}/${date.slice(2, 4)} (year unspecified)`
+      : date;
+
+    return [
+      `${index + 1}. ${record.content}`,
+
+      dateLabel ? `Saved event date: ${dateLabel}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  });
+
+  if (count > visible.length) {
+    lines.push(
+      `Showing ${visible.length} of ${count}. Open Personal Memory & Reminders to see all records.`,
+    );
+  }
+
+  if (result.kind === "personal_memory" && count > 1) {
+    lines.push(
+      "Multiple saved records match. Review them before relying on one.",
+    );
+  }
+
+  return lines.join("\n\n");
+}
+
 export async function dispatchAssistantCapability({
   route,
   request,
@@ -202,19 +266,21 @@ export async function dispatchAssistantCapability({
     };
   }
 
-  if (
-    ["personal_memory_create", "reminder_create"]
-      .includes(route.intent)
-  ) {
-    const parsed =
-      services.parsePersonalRequest(
-        route.original_text,
-      );
+  if (["personal_memory_create", "reminder_create"].includes(route.intent)) {
+    const now = new Date();
+
+    let parsed = services.parsePersonalRequest(route.original_text, now);
+
+    if (route.intent === "reminder_create") {
+      parsed = await services.prepareMemoryLinkedReminder(parsed, {
+        listPersonalMemories: services.listPersonalMemories,
+
+        now,
+      });
+    }
 
     const expectedKind =
-      route.intent === "reminder_create"
-        ? "reminder"
-        : "personal_memory";
+      route.intent === "reminder_create" ? "reminder" : "personal_memory";
 
     const review =
       parsed.kind === expectedKind
@@ -241,9 +307,7 @@ export async function dispatchAssistantCapability({
 
       response: {
         ...withAnswer(route, {
-          summary: ready
-            ? "Ready for review"
-            : "Request needs review",
+          summary: ready ? "Ready for review" : "Request needs review",
 
           answer: ready
             ? "Review and confirm to save locally. Nothing has been saved."
@@ -263,6 +327,120 @@ export async function dispatchAssistantCapability({
     };
   }
 
+  if (route.intent === "personal_memory_retrieve") {
+    const query = route.original_text;
+
+    const actions = ["Open Personal Memory & Reminders"];
+
+    try {
+      const spec = services.classifyPersonalQuery(query);
+
+      if (!spec) {
+        return {
+          dispatched: false,
+
+          response: withAnswer(route, {
+            summary: "Unsupported memory question",
+
+            answer: "Please rephrase your question. Nothing has been changed.",
+
+            actions,
+
+            attention: true,
+
+            status: "needs_input",
+          }),
+        };
+      }
+
+      const now = new Date();
+
+      const isReminder = spec.type === "reminders";
+
+      const memories = isReminder ? [] : await services.listPersonalMemories();
+
+      const reminders = isReminder ? await services.listReminders() : [];
+
+      const result = services.retrievePersonalContext({
+        query,
+        memories,
+        reminders,
+        now,
+      });
+
+      if (result.status === "not_found") {
+        return {
+          dispatched: true,
+
+          response: withAnswer(route, {
+            summary: isReminder
+              ? "No matching reminders"
+              : "No matching personal memory",
+
+            answer: isReminder
+              ? "No pending reminders match this request."
+              : "I could not find this information in your saved personal memories.",
+
+            actions,
+
+            status: "personal_retrieval_not_found",
+          }),
+        };
+      }
+
+      if (result.status !== "found") {
+        return {
+          dispatched: false,
+
+          response: withAnswer(route, {
+            summary: "Unsupported memory question",
+
+            answer: "Please rephrase your question. Nothing has been changed.",
+
+            actions,
+
+            attention: true,
+
+            status: "needs_input",
+          }),
+        };
+      }
+
+      return {
+        dispatched: true,
+
+        response: withAnswer(route, {
+          summary: `${result.records.length} matching ${
+            isReminder ? "reminder(s)" : "personal memory record(s)"
+          }`,
+
+          answer: formatPersonalRetrieval(result, now),
+
+          actions,
+
+          status: "personal_retrieval_found",
+        }),
+      };
+    } catch {
+      return {
+        dispatched: false,
+
+        response: withAnswer(route, {
+          summary: "Memory retrieval failed",
+
+          answer:
+            "Could not read local memory storage. Please retry. Nothing has been changed.",
+
+          actions,
+
+          attention: true,
+
+          status: "failed",
+        }),
+      };
+    }
+  }
+
   if (route.intent === "memory_search") {
     return {
       dispatched: false,
@@ -273,9 +451,7 @@ export async function dispatchAssistantCapability({
         answer:
           "Searching saved memories on this device. No new image will be created.",
 
-        actions: [
-          "View matching memories",
-        ],
+        actions: ["View matching memories"],
 
         status: "ready_for_memory_search",
       }),

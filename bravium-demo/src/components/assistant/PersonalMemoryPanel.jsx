@@ -18,6 +18,7 @@ import {
 } from "../../lib/personalMemoryStore";
 
 import { appendCheckpointEvent } from "../../config/checkpoints";
+import { prepareMemoryLinkedReminder } from "../../lib/memoryLinkedReminder";
 
 const ISSUE_MESSAGES = {
   content_required: "Please specify what you want to remember.",
@@ -29,7 +30,19 @@ const ISSUE_MESSAGES = {
   event_date_invalid_or_ambiguous: "Please clarify the event date.",
 
   event_date_or_memory_reference_required:
-    "Please provide the event date. Memory references are not supported yet.",
+    "Please provide the event date or a supported saved birthday reference.",
+
+  linked_memory_not_found:
+    "No matching birthday memory was found. Save the birthday first or provide the event date.",
+
+  linked_memory_ambiguous:
+    "Multiple birthday memories match. Please review your saved memories before scheduling.",
+
+  linked_event_date_invalid:
+    "The saved event date could not be resolved. Please review the source memory.",
+
+  linked_event_date_past:
+    "The saved event date is in the past. Please provide the intended future date.",
 
   reminder_date_required: "Please specify the reminder date.",
 
@@ -116,6 +129,27 @@ function ReviewDetails({ review }) {
               <p>Category: {draft.category}</p>
 
               <p className="break-words">Content: {draft.content}</p>
+
+              {draft.related_memory_snapshot && (
+                <div className="space-y-2 rounded-lg border border-[#a4f4d9]/30 bg-black/20 p-3">
+                  <p className="text-xs text-[#a4f4d9]">
+                    Retrieved from Personal Memory
+                  </p>
+
+                  <p className="break-words text-sm">
+                    {draft.related_memory_snapshot.content}
+                  </p>
+
+                  <p className="text-xs text-zinc-300">
+                    Saved date:{" "}
+                    {formatEventDate(draft.related_memory_snapshot.event_date)}
+                  </p>
+
+                  <p className="text-xs text-zinc-300">
+                    Review the resolved event year before confirming.
+                  </p>
+                </div>
+              )}
 
               <p>Event date: {formatEventDate(draft.event_date)}</p>
             </>
@@ -287,6 +321,8 @@ export default function PersonalMemoryPanel({
           status: saved.status,
 
           storage_version: saved.storage_version,
+
+          related_memory_id: saved.related_memory_id ?? null,
         });
 
         onReviewDone?.("reminder_saved");
@@ -318,18 +354,28 @@ export default function PersonalMemoryPanel({
       return;
     }
 
-    const parsed = parsePersonalRequest(editText);
+    setEditReview(null);
 
-    if (parsed.kind !== action.kind) {
-      setEditReview(null);
+    void run(async () => {
+      const now = new Date();
 
-      setError("Please keep the original record type when editing.");
+      let parsed = parsePersonalRequest(editText, now);
 
-      return;
-    }
+      if (parsed.kind !== action.kind) {
+        setError("Please keep the original record type when editing.");
 
-    setError("");
-    setEditReview(parsed);
+        return;
+      }
+
+      if (parsed.kind === "reminder") {
+        parsed = await prepareMemoryLinkedReminder(parsed, {
+          listPersonalMemories,
+          now,
+        });
+      }
+
+      setEditReview(parsed);
+    });
   }
 
   function confirmAction() {
@@ -445,8 +491,9 @@ export default function PersonalMemoryPanel({
               </h2>
 
               <p className="text-xs text-zinc-300">
-                Stored on this device only. Reminders are not delivered
-                automatically in this version.
+                Stored on this device only. On supported devices, reminders
+                appear when AI is active and the app is visible on a supported
+                screen.
               </p>
 
               {review ? (
@@ -570,6 +617,11 @@ export default function PersonalMemoryPanel({
                           </p>
 
                           <p className="text-sm">Status: {reminder.status}</p>
+                          {reminder.related_memory_id && (
+                            <p className="text-xs text-[#a4f4d9]">
+                              Linked to Personal Memory
+                            </p>
+                          )}
 
                           <div className="flex flex-wrap gap-2">
                             {reminder.status === "pending" && (

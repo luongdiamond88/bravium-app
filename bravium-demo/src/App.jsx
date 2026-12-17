@@ -12,6 +12,7 @@ import ScamAlert from "./pages/ScamAlert";
 import FixedExpenses from "./pages/FixedExpenses";
 import CapitalGuard from "./pages/CapitalGuard";
 import WalletSplitGuidance from "./pages/WalletSplitGuidance";
+import ReminderRuntime from "./components/assistant/ReminderRuntime";
 
 const AnimatedRoutes = () => {
   const location = useLocation();
@@ -47,6 +48,8 @@ export default function App() {
       exit={{ opacity: 0 }}
     >
       <AnimatedRoutes />
+
+      <ReminderRuntime />
     </motion.div>
   );
 }

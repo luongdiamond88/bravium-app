@@ -1,4 +1,5 @@
 import { createAssistantResponse } from "./assistantResponseContract.js";
+import { classifyPersonalQuery } from "./personalMemorySearch.js";
 
 function includesAny(text, keywords) {
   const raw = String(text || "").toLowerCase();
@@ -25,6 +26,7 @@ const MODULES = Object.freeze({
   memory_search: "memory_search",
   reminder_create: "reminder_create",
   personal_memory_create: "personal_memory_create",
+  personal_memory_retrieve: "personal_memory_retrieve",
   flower_assistant: "flower_assistant",
   unknown: null,
 });
@@ -125,6 +127,8 @@ export function classifyAssistantIntent(context = {}) {
     /\b\d+(?:[.,]\d+)?\s*(?:usdt|usd|do)\b.*\bngay\s*\d{1,2}\b/.test(input)
   ) {
     intent = "fixed_expenses";
+  } else if (classifyPersonalQuery(originalText) !== null) {
+    intent = "personal_memory_retrieve";
   } else if (
     asksForExplanation &&
     (page.includes("scam") || feature.includes("scam")) &&
@@ -343,6 +347,26 @@ function routeAssistantShell(context, routing) {
         "Review your information before saving. Nothing has been saved.",
 
       suggestedActions: ["Review request"],
+
+      needsUserAttention: false,
+
+      needsUserApproval: false,
+
+      sourceContextUsed: ["ui_context"],
+
+      logsToEmit: ["ai_assistant_routed"],
+    });
+  }
+
+  if (routing.intent === "personal_memory_retrieve") {
+    return createAssistantResponse({
+      mode: "personal_memory_retrieve_shell",
+
+      summary: "Personal memory retrieval",
+
+      answerText: "Searching saved information on this device.",
+
+      suggestedActions: ["Open Personal Memory & Reminders"],
 
       needsUserAttention: false,
 
