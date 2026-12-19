@@ -1,3 +1,6 @@
+import { parseFlowerRequest } from "./flowerRequestParser.js";
+
+import { planFlowerSelection } from "./flowerCatalog.js";
 // P03.3 — one dispatcher for both text and voice after explicit Send.
 // Services are the app's existing API helpers, injected by AIAssistant.jsx.
 // No on-chain action, expense save, approval request, or device action happens here.
@@ -471,6 +474,168 @@ export async function dispatchAssistantCapability({
 
         status: "ready_for_capture",
       }),
+    };
+  }
+
+  // =====================================================
+  // P06.2B — FLOWER ASSISTANT (MOCK, READ-ONLY)
+  // =====================================================
+
+  if (route.intent === "flower_assistant") {
+    const parsed = parseFlowerRequest(
+      route.original_text ?? text,
+    );
+
+    const noOrder =
+      "No order or payment was made.";
+
+
+    // --------------------------------
+    // VALIDATE PARSED REQUEST
+    // --------------------------------
+
+    if (
+      parsed.status !== "ready_for_selection" ||
+      !parsed.draft ||
+      parsed.issues.length > 0
+    ) {
+      const messages = {
+        valid_budget_required:
+          "Please specify a positive USD budget, e.g. $80.",
+
+        multiple_budgets:
+          "Please specify one maximum budget.",
+
+        unsupported_or_ambiguous_amount:
+          "Please use one clear USD amount.",
+
+        unsupported_or_ambiguous_preference:
+          "Please choose roses, tulips, peonies, or mixed flowers. Supported colors are white and pink.",
+
+        ambiguous_recipient:
+          "Please specify one recipient.",
+
+        recipient_needs_clarification:
+          "Please clarify the recipient. Delivery timing is not supported yet.",
+      };
+
+      const details = parsed.issues.map(
+        (issue) =>
+          messages[issue] ||
+          "Please rephrase your flower request.",
+      );
+
+      return {
+        dispatched: false,
+
+        response: {
+          ...withAnswer(route, {
+            summary:
+              "Flower request needs clarification",
+
+            answer: [
+              ...(details.length
+                ? details
+                : [
+                    "Try: Prepare white roses for mom under $80.",
+                  ]),
+
+              noOrder,
+            ].join("\n"),
+
+            actions: [
+              "Rephrase flower request",
+            ],
+
+            attention: true,
+
+            approval: false,
+
+            status:
+              "flower_needs_clarification",
+          }),
+
+          flower_request: parsed,
+
+          flower_plan: null,
+        },
+      };
+    }
+
+
+    // --------------------------------
+    // MOCK CATALOG SELECTION
+    // --------------------------------
+
+    const plan = planFlowerSelection(
+      parsed.draft,
+    );
+
+    const ready =
+      plan.status === "options_ready";
+
+    const options = plan.options.map(
+      (item, index) =>
+        `${index + 1}. ${item.name} — $${(
+          item.total_cents / 100
+        ).toFixed(2)} USD (delivery and tax included)`,
+    );
+
+    const message = ready
+      ? options.join("\n")
+      : plan.issues.includes(
+            "budget_insufficient",
+          )
+        ? "No matching mock option fits your budget."
+        : "No mock option matches your requested preferences. Please review them.";
+
+
+    // --------------------------------
+    // RETURN READ-ONLY FLOWER PLAN
+    // --------------------------------
+
+    return {
+      dispatched: true,
+
+      response: {
+        ...withAnswer(route, {
+          summary: ready
+            ? "Mock flower options ready"
+            : "No matching mock flower option",
+
+          answer: [
+            "Mock catalog — not a live offer.",
+
+            message,
+
+            "Financial safety has not been checked.",
+
+            noOrder,
+          ].join("\n"),
+
+          actions: ready
+            ? [
+                "Review mock flower options",
+              ]
+            : [
+                "Rephrase flower request",
+              ],
+
+          attention: !ready,
+
+          approval: false,
+
+          status: ready
+            ? "flower_options_ready"
+            : plan.status === "needs_input"
+              ? "flower_needs_clarification"
+              : "flower_no_match",
+        }),
+
+        flower_request: parsed,
+
+        flower_plan: plan,
+      },
     };
   }
 

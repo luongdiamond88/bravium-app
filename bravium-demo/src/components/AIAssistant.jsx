@@ -19,7 +19,7 @@ import {
 } from "../lib/assistantInputContract";
 import CameraCapturePanel from "./camera/CameraCapturePanel";
 import PersonalMemoryPanel from "./assistant/PersonalMemoryPanel";
-
+import FlowerAssistantPanel from "./assistant/FlowerAssistantPanel";
 import { parsePersonalRequest } from "../lib/personalMemoryParser";
 import {
   classifyPersonalQuery,
@@ -30,6 +30,7 @@ import {
   listPersonalMemories,
   listReminders,
 } from "../lib/personalMemoryStore";
+
 import { prepareMemoryLinkedReminder } from "../lib/memoryLinkedReminder";
 
 const CAPABILITY_SERVICES = {
@@ -455,6 +456,15 @@ export default function AIAssistant({
     onEvent: handleVoiceEvent,
   });
 
+  const showFlowerPanel =
+    response?.intent === "flower_assistant" &&
+    Boolean(response.flower_request) &&
+    [
+      "flower_options_ready",
+      "flower_no_match",
+      "flower_needs_clarification",
+    ].includes(response.capability_status);
+
   return (
     <>
       {!isOpen && (
@@ -477,7 +487,11 @@ export default function AIAssistant({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.8 }}
           transition={{ duration: 0.4, ease: "easeOut" }}
-          className="fixed bottom-6 right-6 z-50 flex w-72 flex-col items-center rounded-2xl border border-[#a4f4d9]/30 bg-[#041a1c]/95 p-4 shadow-[0_0_30px_rgba(164,244,217,0.2)]"
+          className={`fixed bottom-6 right-6 z-50 flex w-72 flex-col items-center rounded-2xl border border-[#a4f4d9]/30 bg-[#041a1c]/95 p-4 shadow-[0_0_30px_rgba(164,244,217,0.2)] ${
+            showFlowerPanel
+              ? "max-h-[90vh] overflow-y-auto overscroll-contain [&>*]:shrink-0"
+              : ""
+          }`}
         >
           <button
             onClick={() => {
@@ -609,10 +623,14 @@ export default function AIAssistant({
                 )}
               </div>
 
-              <AIAssistantShell
-                response={response}
-                emptyText="The old stub response has been replaced. Ask Bravium now returns a structured shell response based on context-aware routing."
-              />
+              {showFlowerPanel ? (
+                !isProcessing && <FlowerAssistantPanel response={response} />
+              ) : (
+                <AIAssistantShell
+                  response={response}
+                  emptyText="The old stub response has been replaced. Ask Bravium now returns a structured shell response based on context-aware routing."
+                />
+              )}
               {!isProcessing && (
                 <PersonalMemoryPanel
                   review={

@@ -1,5 +1,6 @@
 import { createAssistantResponse } from "./assistantResponseContract.js";
 import { classifyPersonalQuery } from "./personalMemorySearch.js";
+import { isFlowerRequest } from "./flowerRequestParser.js";
 
 function includesAny(text, keywords) {
   const raw = String(text || "").toLowerCase();
@@ -32,7 +33,7 @@ const MODULES = Object.freeze({
 });
 
 // These modules are not wired up in P03.2. Do not present them as executed.
-const UNAVAILABLE = new Set(["market_alert", "flower_assistant"]);
+const UNAVAILABLE = new Set(["market_alert"]);
 
 const NEEDS_CONFIRMATION = new Set([
   "camera_capture",
@@ -94,11 +95,18 @@ export function classifyAssistantIntent(context = {}) {
   ) {
     intent = "camera_capture";
   } else if (
+    isFlowerRequest(originalText) ||
     /\b((dat|mua|gui|tang) hoa|order flowers?|send flowers?|flower delivery|flower assistant)\b/.test(
       input,
     )
   ) {
-    intent = "flower_assistant";
+    // Explicit personal-memory queries
+    // still belong to P05.
+
+    intent =
+      classifyPersonalQuery(originalText) !== null
+        ? "personal_memory_retrieve"
+        : "flower_assistant";
   } else if (/\b(memories|memory search)\b/.test(input)) {
     intent = "memory_search";
   } else if (
@@ -378,23 +386,23 @@ function routeAssistantShell(context, routing) {
     });
   }
 
-  const unavailableResponses = {
-    flower_assistant: [
-      "Flower ordering is not available yet. No order or payment was made.",
-      "flower_assistant_shell",
-    ],
-  };
-  if (unavailableResponses[routing.intent]) {
-    const [answerText, mode] = unavailableResponses[routing.intent];
+  if (routing.intent === "flower_assistant") {
     return createAssistantResponse({
-      mode,
-      summary: `${routing.intent} recognized; module unavailable.`,
-      answerText,
-      suggestedActions: ["Try another available feature"],
-      needsUserAttention: true,
-      // No approval is pending while the capability itself is unavailable.
+      mode: "flower_assistant_shell",
+
+      summary: "Preparing mock flower options",
+
+      answerText:
+        "Checking the local mock catalog. No order or payment will be made.",
+
+      suggestedActions: ["Review mock flower options"],
+
+      needsUserAttention: false,
+
       needsUserApproval: false,
-      sourceContextUsed: ["ui_context", "session_context"],
+
+      sourceContextUsed: ["ui_context"],
+
       logsToEmit: ["ai_assistant_routed"],
     });
   }
